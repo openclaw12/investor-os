@@ -1,0 +1,402 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── USER & AUTH ────────────────────────────────────────────────────
+
+enum UserRole {
+  BUYER
+  AGENT
+  ADMIN
+  ENTERPRISE
+}
+
+enum SubscriptionTier {
+  FREE
+  PRO
+  AGENT_TIER
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+  INCOMPLETE
+}
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  passwordHash      String
+  firstName         String
+  lastName          String
+  phone             String?
+  company           String?
+  role              UserRole           @default(BUYER)
+  avatar            String?
+  emailVerified     Boolean            @default(false)
+  isActive          Boolean            @default(true)
+
+  // Subscription
+  subscriptionTier   SubscriptionTier   @default(FREE)
+  subscriptionStatus SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId   String?            @unique
+  stripeSubscriptionId String?          @unique
+
+  // AI
+  aiApiKey          String?            // Encrypted OpenAI key
+  aiTokensUsed      Int                @default(0)
+  aiTokensLimit     Int                @default(1000)
+
+  // Relations
+  sessions          Session[]
+  savedSearches     SavedSearch[]
+  favorites         Favorite[]
+  recentlyViewed    RecentlyViewed[]
+  alerts            Alert[]
+  aiConversations   AIConversation[]
+  properties        Property[]         @relation("ListingAgent")
+  invoices          Invoice[]
+
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([email])
+  @@index([stripeCustomerId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  refreshToken String   @unique
+  expiresAt    DateTime
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([token])
+  @@index([refreshToken])
+  @@index([userId])
+}
+
+// ─── PROPERTY ───────────────────────────────────────────────────────
+
+enum PropertyType {
+  SINGLE_FAMILY
+  DUPLEX
+  TRIPLEX
+  QUADPLEX
+  TOWNHOME
+  CONDO
+  MANUFACTURED
+  MULTIFAMILY_SMALL
+  MULTIFAMILY_MID
+  MULTIFAMILY_LARGE
+  OFFICE
+  RETAIL
+  MIXED_USE
+  WAREHOUSE
+  DISTRIBUTION
+  SELF_STORAGE
+  HOTEL
+  MOBILE_HOME_PARK
+  SENIOR_LIVING
+  LAND
+}
+
+enum PropertyCategory {
+  RESIDENTIAL
+  MULTIFAMILY
+  COMMERCIAL
+  INDUSTRIAL
+  SPECIALTY
+}
+
+enum ListingStatus {
+  ACTIVE
+  PENDING
+  SOLD
+  OFF_MARKET
+  WITHDRAWN
+}
+
+model Property {
+  id              String           @id @default(cuid())
+  mlsNumber       String           @unique
+  name            String
+  address         String
+  city            String
+  state           String
+  zip             String
+  county          String
+
+  // Classification
+  propertyType    PropertyType
+  category        PropertyCategory
+  listingStatus   ListingStatus    @default(ACTIVE)
+  zoning          String?
+
+  // Financials
+  price           Float
+  pricePerSqft    Float?
+  noi             Float?
+  capRate         Float?
+  cashOnCash      Float?
+  irr             Float?
+  grm             Float?
+  dscr            Float?
+  grossYield      Float?
+  operatingExpenseRatio Float?
+  rehabCost       Float?
+  arv             Float?
+  equityPotential Float?
+  rentEstimate    Float?
+  hoaFees         Float?
+
+  // Physical
+  sqft            Float
+  lotSize         Float?
+  bedrooms        Int?
+  bathrooms       Float?
+  units           Int              @default(1)
+  yearBuilt       Int?
+  renovationYear  Int?
+  constructionType String?
+  parkingCount    Int?
+  occupancy       Float?
+
+  // Location / Geo
+  latitude        Float
+  longitude       Float
+
+  // Market data
+  daysOnMarket    Int              @default(0)
+  populationGrowth Float?
+  rentGrowth      Float?
+  jobGrowth       Float?
+  medianIncome    Float?
+  crimeIndex      Float?
+  schoolRating    Float?
+  walkScore       Int?
+
+  // Risk
+  aiScore         Int?
+  riskScore       Int?
+  growthScore     Float?
+  insuranceRisk   Float?
+  naturalDisasterRisk Float?
+  marketVolatility Float?
+  tenantStability Float?
+  vacancyTrend    Float?
+
+  // Flags
+  opportunityZone Boolean          @default(false)
+  floodZone       Boolean          @default(false)
+  offMarket       Boolean          @default(false)
+
+  // Media
+  images          String[]
+  virtualTourUrl  String?
+
+  // Agent
+  agentId         String?
+  agent           User?            @relation("ListingAgent", fields: [agentId], references: [id])
+
+  // Relations
+  priceHistory    PriceHistory[]
+  taxHistory      TaxHistory[]
+  openHouses      OpenHouse[]
+  comparables     Comparable[]     @relation("SubjectProperty")
+  favorites       Favorite[]
+  recentlyViewed  RecentlyViewed[]
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([city, state])
+  @@index([propertyType])
+  @@index([category])
+  @@index([listingStatus])
+  @@index([price])
+  @@index([capRate])
+  @@index([latitude, longitude])
+  @@index([mlsNumber])
+  @@index([aiScore])
+}
+
+model PriceHistory {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  price      Float
+  date       DateTime
+  event      String   // "listed", "price_change", "sold"
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+}
+
+model TaxHistory {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  year       Int
+  amount     Float
+  assessedValue Float?
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+}
+
+model OpenHouse {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  startTime  DateTime
+  endTime    DateTime
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId])
+}
+
+model Comparable {
+  id              String   @id @default(cuid())
+  subjectId       String
+  subject         Property @relation("SubjectProperty", fields: [subjectId], references: [id], onDelete: Cascade)
+  address         String
+  price           Float
+  sqft            Float
+  soldDate        DateTime?
+  distance        Float?   // miles
+  createdAt       DateTime @default(now())
+
+  @@index([subjectId])
+}
+
+// ─── USER FEATURES ──────────────────────────────────────────────────
+
+model SavedSearch {
+  id       String   @id @default(cuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name     String
+  filters  Json     // Stored filter state
+  alertEnabled Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  folder     String   @default("default")
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
+  @@index([userId])
+}
+
+model RecentlyViewed {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  viewedAt   DateTime @default(now())
+
+  @@unique([userId, propertyId])
+  @@index([userId])
+}
+
+model Alert {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String   // "price_drop", "new_listing", "market_update"
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+// ─── AI ─────────────────────────────────────────────────────────────
+
+model AIConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode      String      // "underwriter", "market_analyst", etc.
+  title     String?
+  messages  AIMessage[]
+  tokensUsed Int        @default(0)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([userId])
+}
+
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String         // "user", "assistant", "system"
+  content        String
+  tokensUsed     Int            @default(0)
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId])
+}
+
+// ─── BILLING ────────────────────────────────────────────────────────
+
+model Invoice {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stripeInvoiceId  String   @unique
+  amount           Float
+  currency         String   @default("usd")
+  status           String   // "paid", "open", "void", "uncollectible"
+  pdfUrl           String?
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─── MARKET DATA ────────────────────────────────────────────────────
+
+model Market {
+  id               String   @id @default(cuid())
+  metro            String   @unique
+  state            String
+  populationGrowth Float
+  rentGrowth       Float
+  jobGrowth        Float
+  volatilityIndex  Float
+  medianPrice      Float
+  avgCapRate       Float
+  medianIncome     Float?
+  crimeIndex       Float?
+  updatedAt        DateTime @updatedAt
+
+  @@index([state])
+}
