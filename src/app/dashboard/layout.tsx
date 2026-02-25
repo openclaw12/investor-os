@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Map,
   Building2,
@@ -17,8 +17,10 @@ import {
   Search,
   Bell,
   Zap,
+  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/contexts/auth-context";
 
 interface NavItem {
   label: string;
@@ -44,6 +46,14 @@ export default function DashboardLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, loading, logout } = useAuth();
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.push("/login");
+    }
+  }, [user, loading, router]);
 
   function isActive(href: string): boolean {
     if (href === "/dashboard") {
@@ -51,6 +61,26 @@ export default function DashboardLayout({
     }
     return pathname.startsWith(href);
   }
+
+  const initials = user
+    ? `${user.firstName?.[0] || ""}${user.lastName?.[0] || ""}`.toUpperCase()
+    : "..";
+  const displayName = user ? `${user.firstName} ${user.lastName}` : "Loading...";
+  const displayEmail = user?.email || "";
+  const tier = user?.subscriptionTier || "FREE";
+
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-zinc-900">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+          <span className="text-sm text-zinc-400">Loading...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) return null;
 
   return (
     <div className="flex h-screen overflow-hidden bg-zinc-900">
@@ -118,31 +148,48 @@ export default function DashboardLayout({
         <div className="border-t border-zinc-800 p-3">
           {sidebarOpen ? (
             <div className="space-y-3">
-              <button className="flex w-full items-center gap-2 rounded-lg bg-gradient-to-r from-amber-500/10 to-orange-500/10 px-3 py-2 text-sm font-medium text-amber-500 hover:from-amber-500/20 hover:to-orange-500/20 transition-colors">
-                <Zap className="h-4 w-4 shrink-0" />
-                <span>Upgrade to Pro</span>
-              </button>
+              {tier === "FREE" && (
+                <Link
+                  href="/dashboard/settings"
+                  className="flex w-full items-center gap-2 rounded-lg bg-gradient-to-r from-amber-500/10 to-orange-500/10 px-3 py-2 text-sm font-medium text-amber-500 hover:from-amber-500/20 hover:to-orange-500/20 transition-colors"
+                >
+                  <Zap className="h-4 w-4 shrink-0" />
+                  <span>Upgrade to Pro</span>
+                </Link>
+              )}
               <div className="flex items-center gap-3 rounded-lg px-3 py-2">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-                  JD
+                  {initials}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">
-                    John Doe
+                    {displayName}
                   </p>
                   <p className="truncate text-xs text-zinc-500">
-                    john@example.com
+                    {displayEmail}
                   </p>
                 </div>
+                <button
+                  onClick={logout}
+                  className="text-zinc-500 hover:text-white transition-colors"
+                  title="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
               </div>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <button className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-r from-amber-500/10 to-orange-500/10 text-amber-500 hover:from-amber-500/20 hover:to-orange-500/20 transition-colors">
-                <Zap className="h-4 w-4" />
-              </button>
+              {tier === "FREE" && (
+                <Link
+                  href="/dashboard/settings"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-r from-amber-500/10 to-orange-500/10 text-amber-500 hover:from-amber-500/20 hover:to-orange-500/20 transition-colors"
+                >
+                  <Zap className="h-4 w-4" />
+                </Link>
+              )}
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-                JD
+                {initials}
               </div>
             </div>
           )}
@@ -170,7 +217,7 @@ export default function DashboardLayout({
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
             </button>
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white cursor-pointer">
-              JD
+              {initials}
             </div>
           </div>
         </header>
